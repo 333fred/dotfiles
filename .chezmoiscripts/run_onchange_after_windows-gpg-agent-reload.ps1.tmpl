@@ -1,4 +1,4 @@
-{{- if and (eq .chezmoi.os "windows") (eq (lower (replace "/" "\\" .chezmoi.destDir)) (lower (replace "/" "\\" .chezmoi.homeDir))) -}}
+{{- if and (eq .chezmoi.os "windows") (eq (lower (replace "/" "\\" .chezmoi.destDir)) (lower (replace "/" "\\" .chezmoi.homeDir))) (hasPrefix "RDP-Tcp#" (env "SESSIONNAME")) -}}
 # Reload when the agent configuration changes: {{ include "AppData\\Roaming\\private_gnupg\\gpg-agent.conf" | sha256sum }}
 $ErrorActionPreference = 'Stop'
 & gpgconf.exe --reload gpg-agent
