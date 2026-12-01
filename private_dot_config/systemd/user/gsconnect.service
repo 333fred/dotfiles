@@ -1,0 +1,12 @@
+[Unit]
+Description=GSConnect
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+
+[Service]
+ExecStart=/usr/share/gnome-shell/extensions/gsconnect@andyholmes.github.io/service/daemon.js
+Restart=on-failure
+
+[Install]
+WantedBy=graphical-session.target

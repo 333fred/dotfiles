@@ -48,6 +48,10 @@ Documents
 AppData
 Documents
 OneDrive - Microsoft
+{{ if ne (lower .chezmoi.hostname) "fred-desk" }}
+.config/systemd
+.local/share/applications/gsconnect-preferences-local.desktop
+{{ end }}
 {{ else }}
 {{ fail "This prototype supports native Windows and Linux only" }}
 {{ end }}

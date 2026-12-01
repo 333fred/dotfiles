@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=GSConnect Preferences
+Comment=Manage connected devices
+Exec=gapplication action org.gnome.Shell.Extensions.GSConnect preferences
+Icon=org.gnome.Shell.Extensions.GSConnect
+Categories=Settings;Network;
