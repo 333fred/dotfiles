@@ -3,9 +3,19 @@
   "ahpEnvironment": {{ .copilotAhpEnvironment | toPrettyJson | trim | indent 2 | trim }},
   {{- end }}
   "autoTier": "balance",
+  "autoUpdatesChannel": "prerelease",
+  "bashEnv": true,
   "beep": true,
+  "compactPaste": false,
   "companyAnnouncements": [],
   "defaultPermissionMode": "assisted",
+  "disabledSkills": [
+    "dotnet-diag:apple-crash-symbolication",
+    "dotnet-diag:android-tombstone-symbolication",
+    "dotnet-test:migrate-vstest-to-mtp",
+    "dotnet-test:migrate-mstest-v3-to-v4",
+    "dotnet-test:migrate-mstest-v1v2-to-v3"
+  ],
   "editorMode": "normal",
   "enabledFeatureFlags": {
     "CATALOG_SEARCH": true
@@ -15,43 +25,50 @@
   ],
   "enabledPlugins": {
     {{- if .work }}
+    "agency-gh-app-extensions@agency": true,
     "connect-copilot@agency-playground": true,
-    "workiq@copilot-plugins": true,
     {{- end }}
     "dotnet-diag@dotnet-agent-skills": false,
     "dotnet-dnceng@dotnet-arcade-skills": false,
     "dotnet-msbuild@dotnet-agent-skills": false,
     "dotnet-nuget@dotnet-agent-skills": false,
     "dotnet-test@dotnet-agent-skills": false,
-    "dotnet@dotnet-agent-skills": false
+    "dotnet@dotnet-agent-skills": false{{- if .work }},
+    "workiq@copilot-plugins": true{{- end }}
   },
   "experimental": true,
   "extraKnownMarketplaces": {
     {{- if .work }}
+    "agency": {
+      "source": {
+        "source": "github",
+        "repo": "agency-microsoft/.github-private"
+      }
+    },
     "agency-playground": {
       "source": {
-        "repo": "agency-microsoft/playground",
-        "source": "github"
+        "source": "github",
+        "repo": "agency-microsoft/playground"
       }
     },
     {{- end }}
     "copilot-plugins": {
-      "autoUpdate": true,
       "source": {
-        "repo": "github/copilot-plugins",
-        "source": "github"
-      }
+        "source": "github",
+        "repo": "github/copilot-plugins"
+      },
+      "autoUpdate": true
     },
     "dotnet-agent-skills": {
       "source": {
-        "repo": "dotnet/skills",
-        "source": "github"
+        "source": "github",
+        "repo": "dotnet/skills"
       }
     },
     "dotnet-arcade-skills": {
       "source": {
-        "repo": "dotnet/arcade-skills",
-        "source": "github"
+        "source": "github",
+        "repo": "dotnet/arcade-skills"
       }
     }
   },
@@ -73,6 +90,9 @@
   "renderMarkdown": true,
   "screenReader": false,
   "showReasoning": true,
+  "sidebar": {
+    "exitClosesSession": false
+  },
   "streamerMode": false,
   "telemetry": {
     "capture": {
@@ -86,19 +106,8 @@
     "captureContent": false
   },
   "theme": "default",
-  "autoUpdatesChannel": "prerelease",
-  "sidebar": {
-    "exitClosesSession": false
-  },
   "voice": {
-    "enabled": true
-  },
-  "disabledSkills": [
-    "dotnet-diag:apple-crash-symbolication",
-    "dotnet-diag:android-tombstone-symbolication",
-    "dotnet-test:migrate-vstest-to-mtp",
-    "dotnet-test:migrate-mstest-v3-to-v4",
-    "dotnet-test:migrate-mstest-v1v2-to-v3"
-  ],
-  "bashEnv": true
+    "enabled": true,
+    "selectedModel": "nemotron-3.5-asr-streaming-0.6b-generic-cpu:3"
+  }
 }
