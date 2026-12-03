@@ -69,19 +69,22 @@ upgrade() {
   _upgrade_tool copilot update
   _upgrade_tool dotnet tool update --global complog --no-http-cache
 
-  local source_dir git_status
+  local source_dir git_status exit_code
   source_dir=$(chezmoi source-path) || return
-  cd "$source_dir" || return
-  git_status=$(git status --porcelain) || return
+  git_status=$(git -C "$source_dir" status --porcelain) || return
   if [[ -z "$git_status" ]]; then
-    git pull --ff-only || {
+    git -C "$source_dir" pull --ff-only || {
       print -u2 "Chezmoi source pull failed; skipping apply."
       return 1
     }
   else
     print -u2 "Chezmoi source has local changes; skipping pull."
   fi
-  chezmoi apply --refresh-externals=always --error-on-conflict
+  chezmoi apply --refresh-externals=always --error-on-conflict || {
+    exit_code=$?
+    print -u2 "Warning: chezmoi apply failed."
+    return $exit_code
+  }
 }
 
 scratch() {
