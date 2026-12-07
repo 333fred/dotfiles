@@ -1,0 +1,13 @@
+<!-- Lapis leech sentence: show the sentence under the word for leech cards with no Is...Card type -->
+<template id="leech-sentence"><div lang="ja" id="hint">{{kanji:Sentence}}</div></template>
+<script>
+  (() => {
+    const isLeech = `{{Tags}}`.split(/\s+/).includes("leech");
+    const hasCardType = `{{IsSentenceCard}}{{IsWordAndSentenceCard}}{{IsClickCard}}{{IsAudioCard}}`.trim();
+    if (isLeech && !hasCardType) {
+      document.querySelector("#lapis main")
+        .append(document.getElementById("leech-sentence").content.cloneNode(true));
+    }
+  })();
+</script>
+<!-- End Lapis leech sentence -->

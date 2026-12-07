@@ -1,0 +1,10 @@
+{
+    "base_url": "",
+    "api_key": "",
+    "model": "",
+    "auto_translate_new_notes": true,
+    "search": "\"deck:Mining\" note:Lapis Sentence:_*",
+    "sentence_field": "Sentence",
+    "translation_field": "MiscInfo",
+    "timeout_seconds": 60
+}

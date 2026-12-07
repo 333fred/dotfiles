@@ -13,6 +13,17 @@ that direction.
 
 ## Inspect and plan
 
+For repair-oriented requests, including checking whether newly added or synced
+cards need repairs, complete the audit and prepare one consolidated list of all
+proposed fixes before changing anything. Include each target, the current and
+proposed values, evidence and source, and any external provider, backup, schema,
+or sync implications. Ask the user to approve that list once. After approval,
+proceed with every listed fix without asking again for routine confirmation; do
+not expand the work beyond the approved list. If the user explicitly requests
+an audit or review only, report findings without making changes. If a new issue
+or a materially different action arises during execution, stop and seek approval
+for that change rather than silently proceeding.
+
 1. List decks and find the scoped notes; account for subdecks and pagination.
    Compare note IDs **and card IDs** with a saved baseline when checking for
    new cards; equal counts alone do not prove the collection is unchanged.
@@ -24,11 +35,11 @@ that direction.
    `find_notes` returns at most 500 IDs per page and `notes_info` and
    `update_notes` accept at most 100 notes per call. Never write back excerpts.
 3. Inventory the specific problems and their evidence. Preserve unrelated
-   fields, tags, media, card IDs, and scheduling. Before bulk or destructive
-   edits, ask the user to confirm a recoverable backup; do not assume undo or
-   a previous session's backup is sufficient. Save original values, proposed
-   replacements, sources, card IDs, and available scheduling data in the
-   session workspace, not in the repository.
+   fields, tags, media, card IDs, and scheduling. For bulk or destructive edits,
+   include confirmation of a recoverable backup in the consolidated approval
+   request; do not assume undo or a previous session's backup is sufficient.
+   Save original values, proposed replacements, sources, card IDs, and available
+   scheduling data in the session workspace, not in the repository.
 4. Snapshot stable scheduling properties where available, including card type,
    queue, interval, due date, and review/lapse counts. `cards_stats` provides
    compact deck-wide data; `get_card_memory_state` provides more detail when
@@ -48,6 +59,12 @@ Lapis, inspect `Expression`, `ExpressionReading`, `ExpressionFurigana`,
 `ExpressionAudio`, `MainDefinition`, `Glossary`, `PitchPosition`, `Frequency`,
 and `FreqSort` as relevant, and check the templates and existing good notes for
 the required representation.
+
+The Lapis `Mining` front template ends with the local customization in
+[`lapis-leech-sentence.html`](lapis-leech-sentence.html), which shows the
+sentence on leech cards without changing their fields. Lapis updates replace
+the templates, so append it again after updating and ask the user to check a
+leech card's rendering.
 
 - Ask for the exact dictionary export or other data location; do not scan
   personal or add-on directories to discover it. Yomitan exports can be large
@@ -98,10 +115,12 @@ cannot be verified, leave the field unchanged and report it.
 
 ## Apply and verify
 
-Only write changes the user requested or approved. Re-read each target field
-immediately before writing; if it no longer matches the planned original, skip
-it and report the conflict. Use partial field updates, with exact-match patching
-for suitable nonempty snippets, and dry-run batch updates before applying.
+Only write changes included in the user's approved list. That approval is
+sufficient to proceed with all listed fixes; do not ask for another confirmation
+for routine steps. Re-read each target field immediately before writing; if it
+no longer matches the planned original, skip it and report the conflict. Use
+partial field updates, with exact-match patching for suitable nonempty snippets,
+and dry-run batch updates before applying.
 Stop on unexpected failures; do not treat a partial batch as complete. If an
 edited note is open in Anki's browser, ask the user to close or switch it before
 retrying rather than assuming the update took effect.
