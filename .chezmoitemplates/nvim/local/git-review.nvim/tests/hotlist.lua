@@ -13,7 +13,8 @@ end
 local function fixture()
     local env = {
         responses = {}, requests = {}, graphql = {}, items = {}, errors = {}, refreshed = {},
-        prs = {}, team = connection({ { login = "333fred" }, { login = "teammate" } }), pending = 0,
+        prs = {}, team = connection({ { login = "333fred" }, { login = "teammate" } }),
+        ide = connection({ { login = "ide-member" } }), pending = 0,
     }
     env.ctx = {
         git_root = function() return "/checkout" end,
@@ -35,7 +36,10 @@ local function fixture()
                     data.data.repository["pr" .. number] = env.prs[tonumber(number)] or vim.NIL
                 end
                 if query:find("roslyn-compiler", 1, true) then
-                    data.data.organization = { team = { members = env.team } }
+                    data.data.organization = {
+                        compiler = { members = env.team },
+                        ide = env.ide and { members = env.ide } or vim.NIL,
+                    }
                 end
                 data = not env.graphql_failure and data
             elseif args[2] == "user" then
@@ -45,6 +49,9 @@ local function fixture()
                 local endpoint = args[2]
                 env.requests[#env.requests + 1] = endpoint
                 assert(args[3] == "--paginate" and args[4] == "--slurp")
+                if args[5] then
+                    assert(args[5] == "-H" and args[6] == "Accept: application/vnd.github.html+json")
+                end
                 data = env.responses[endpoint]
                 assert(data ~= nil, "Unexpected request: " .. endpoint)
             end
@@ -76,7 +83,8 @@ local function fixture()
             author = { login = "author" }, url = "https://github.com/example/repo/pull/" .. number,
             labels = connection({ { name = "Area-Compilers" } }),
             latestOpinionatedReviews = connection(), reviews = connection(), comments = connection(),
-            viewerReviews = { totalCount = 0 }, timelineItems = { nodes = {} },
+            viewerReviews = { totalCount = 0 }, viewerDecisionReviews = { totalCount = 0 },
+            timelineItems = { nodes = {} },
         }
         return self.prs[number]
     end
@@ -110,11 +118,28 @@ env.responses[notifications_endpoint][1] = {
 env.responses[notifications_endpoint][2][1].unread = false
 assert(vim.deep_equal(env:run(false), { 2, 4, 1 }), "Open PRs must be deduplicated and sorted by notification time")
 assert(#env.errors == 0 and #env.refreshed == 3 and #env.graphql == 1 and #env.requests == 1)
-assert(env.items[1].notification_time == "2026-01-01T00:00:00Z")
+assert(env.items[1].notification_time == "2026-01-04T00:00:00Z")
 assert(env.items[1].author.login == "author" and env.items[1].url == "https://github.com/example/repo/pull/2")
 assert(env.items[1].labels[1].name == "Area-Compilers" and not env.items[1].isDraft)
 assert(not env.graphql[1].query:find("reviews", 1, true) and not env.graphql[1].query:find("roslyn-compiler", 1, true),
     "Unfiltered notifications must not fetch team activity")
+
+for _, filtered in ipairs({ true, false }) do
+    env = fixture()
+    local titles = {
+        "Localized file check-in by OneLocBuild Task: Build definition ID 327: Build ID 3151958",
+        "[release/dev16.11-vs-deps] Update dependencies from dotnet/arcade",
+        "[main] Update dependencies from dotnet/arcade",
+        "Fix localization test failures",
+        "[main] Update dependencies from dotnet/runtime",
+        "Fix arcade dependency update failures",
+    }
+    for number, title in ipairs(titles) do
+        env:add(number, string.format("2026-01-%02dT00:00:00Z", number)).title = title
+    end
+    assert(vim.deep_equal(env:run(filtered), filtered and { 4, 5, 6 } or { 1, 2, 3, 4, 5, 6 }),
+        "Filter automated localization and Arcade dependency updates from the hotlist only")
+end
 
 env = fixture()
 env.team.nodes[#env.team.nodes + 1] = { login = "reviewer" }
@@ -162,6 +187,70 @@ for _, request in ipairs(env.requests) do
     assert(request == notifications_endpoint or request == "user" or request:find("/1[1-5]/"),
         "Only undecided PRs with truncated activity may use REST: " .. request)
 end
+
+env = fixture()
+for number = 1, 9 do
+    env:add(number, string.format("2026-01-%02dT00:00:00Z", number))
+end
+local function mention(user)
+    return '<a class="user-mention notranslate" href="https://github.com/' .. user .. '">@' .. user .. '</a>'
+end
+local function rest_comment(user, html, state)
+    return { user = user and { login = user } or vim.NIL, body_html = html, state = state }
+end
+env.responses[notifications_endpoint][2][1].reason = "mention"
+env.prs[1].author.login = "Teammate"
+env.prs[1].bodyHTML = mention("333Fred")
+env.responses[notifications_endpoint][3][1].reason = "mention"
+env.prs[2].viewerReviews.totalCount = 1
+env.prs[2].viewerDecisionReviews.totalCount = 1
+env.responses[notifications_endpoint][4][1].reason = "review_requested"
+env.responses[notifications_endpoint][5][1].reason = "mention"
+env.ide = connection({}, true)
+env.responses["orgs/dotnet/teams/roslyn-ide/members?per_page=100"] = { {}, { { login = "IDE-MEMBER" } } }
+rest(3, nil, { {}, { rest_comment("ide-member", mention("333fred")) } })
+rest(4, { { rest_comment("teammate", mention("333fred"), "PENDING") } },
+    { { rest_comment("outsider", mention("333fred")) } }, { { rest_comment("teammate", mention("333fred")) } })
+local duplicate = vim.deepcopy(env.responses[notifications_endpoint][4][1])
+duplicate.reason = "mention"
+duplicate.updated_at = "2026-01-05T00:00:00Z"
+env.responses[notifications_endpoint][11] = { duplicate }
+env.prs[4].viewerReviews.totalCount = 1
+env.responses[notifications_endpoint][7][1].reason = "mention"
+env.prs[6].viewerReviews.totalCount = 1
+env.prs[6].reviews = connection({ review("333fred", "COMMENTED") })
+rest(6, nil, { { rest_comment("teammate", mention("333fred")) } })
+env.responses[notifications_endpoint][8][1].reason = "mention"
+rest(7, nil, { { rest_comment("outsider", mention("333fred")) } })
+env.responses[notifications_endpoint][9][1].reason = "mention"
+rest(8, nil, { { rest_comment("teammate", '<code>@333fred</code> ' .. mention("333fred-other")) } })
+env.responses[notifications_endpoint][10][1].reason = "mention"
+rest(9, { { rest_comment("ide-member", mention("333fred"), "COMMENTED") } })
+assert(vim.deep_equal(env:run(true), { 1, 2, 3, 4, 5, 6, 7, 8, 9 }))
+assert(env.items[1].mentioned_unreviewed and not env.items[2].mentioned_unreviewed
+    and env.items[3].mentioned_unreviewed and env.items[4].mentioned_unreviewed
+    and not env.items[5].mentioned_unreviewed and env.items[6].mentioned_unreviewed
+    and not env.items[7].mentioned_unreviewed and not env.items[8].mentioned_unreviewed
+    and env.items[9].mentioned_unreviewed,
+    "Star only mentions from either team without a review decision")
+assert(env.graphql[1].query:find("states: [APPROVED, CHANGES_REQUESTED, DISMISSED]", 1, true))
+
+env = fixture()
+env:add(1, "2026-01-01T00:00:00Z")
+env.responses[notifications_endpoint][2][1].reason = "mention"
+env.responses[base .. "/issues/1/comments?per_page=100"] = false
+assert(#env:run(true) == 0 and #env.errors == 1, "Mention lookup failures must be reported")
+
+env = fixture()
+env:add(1, "2026-01-01T00:00:00Z")
+env.ide = false
+local saved_notify = vim.notify
+vim.notify = function(message, level)
+    assert(message:find("roslyn-ide", 1, true) and level == vim.log.levels.ERROR)
+    env.errors[#env.errors + 1] = message
+end
+assert(#env:run(true) == 0 and #env.errors == 1, "Missing team membership must be reported")
+vim.notify = saved_notify
 
 env = fixture()
 for number = 1, 26 do
@@ -233,13 +322,16 @@ assert(#env:run(true) == 0 and #env.requests == 0 and #env.errors == 1)
 vim.notify = notify
 
 local opts
+package.loaded["snacks.picker.source.gh"] = { format = function() return { { "PR" } } end }
 Snacks = { picker = { gh_pr = function(value) opts = value end } }
 for _, filtered in ipairs({ true, false }) do
     env = fixture()
     env:add(1, "2026-01-01T00:00:00Z").reviews = connection({ review("333fred", "COMMENTED") })
     hotlist.open(filtered)
     assert(not opts.live and opts.matcher.sort_empty)
-    assert(vim.deep_equal(opts.sort.fields, { "notification_time", "number" }))
+    assert(vim.deep_equal(opts.sort.fields, { "mentioned_unreviewed", "notification_time:desc", "number" }))
+    assert(vim.deep_equal(opts.format({ mentioned_unreviewed = true }), { { "* ", "DiagnosticWarn" }, { "PR" } }))
+    assert(vim.deep_equal(opts.format({}), { { "PR" } }))
     opts.finder(opts, env.ctx)(function(item) env.items[#env.items + 1] = item end)
     assert(#env.items == (filtered and 0 or 1), "Picker must use the requested filter")
 end

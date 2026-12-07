@@ -4,7 +4,10 @@ local fields = { "number", "title", "author", "url", "state", "isDraft", "labels
 local batch_size = 25
 local team_query = [[
   organization(login: "dotnet") {
-    team(slug: "roslyn-compiler") {
+    compiler: team(slug: "roslyn-compiler") {
+      members(first: 100) { pageInfo { hasNextPage } nodes { login } }
+    }
+    ide: team(slug: "roslyn-ide") {
       members(first: 100) { pageInfo { hasNextPage } nodes { login } }
     }
   }]]
@@ -16,7 +19,11 @@ local pr_fields = [[
 -- latestOpinionatedReviews holds each reviewer's current approval state, so
 -- long review histories rarely need paging.
 local activity_fields = [[
+    bodyHTML
     viewerReviews: reviews(author: $viewer, first: 1) {
+      totalCount
+    }
+    viewerDecisionReviews: reviews(author: $viewer, states: [APPROVED, CHANGES_REQUESTED, DISMISSED], first: 1) {
       totalCount
     }
     latestOpinionatedReviews(first: 100) { pageInfo { hasNextPage } nodes { author { login } state } }
@@ -42,14 +49,39 @@ function M.open(filtered)
         finder = function(opts, ctx)
             return M.finder(opts, ctx, filtered)
         end,
+        format = function(item, picker)
+            local result = require("snacks.picker.source.gh").format(item, picker)
+            if item.mentioned_unreviewed then
+                table.insert(result, 1, { "* ", "DiagnosticWarn" })
+            end
+            return result
+        end,
         live = false,
-        sort = { fields = { "notification_time", "number" } },
+        sort = { fields = { "mentioned_unreviewed", "notification_time:desc", "number" } },
         matcher = { sort_empty = true },
     })
 end
 
 local function login(user)
     return user and user ~= vim.NIL and user.login:lower() or nil
+end
+
+local function automated_update(pr)
+    local title = pr.title:lower():gsub("^%[[^%]]+%]%s*", "")
+    return title:match("^localized file check%-in by onelocbuild task:") ~= nil
+        or title == "update dependencies from dotnet/arcade"
+end
+
+local function mentions_viewer(html, viewer)
+    if type(html) ~= "string" then
+        return false
+    end
+    for attrs, text in html:gmatch('<a%s+([^>]+)>([^<]*)</a>') do
+        if attrs:match('class%s*=%s*"[^"]*user%-mention[^"]*"') and text:lower() == "@" .. viewer then
+            return true
+        end
+    end
+    return false
 end
 
 -- Bot activity and unsubmitted reviews do not need a response from the viewer.
@@ -142,9 +174,13 @@ function M.finder(_, ctx, filtered)
             end
             return data
         end
-        local function get(endpoint)
+        local function get(endpoint, rendered)
             endpoint = endpoint .. (endpoint:find("?", 1, true) and "&" or "?") .. "per_page=100"
-            local pages = finish(start({ "api", endpoint, "--paginate", "--slurp" }))
+            local args = { "api", endpoint, "--paginate", "--slurp" }
+            if rendered then
+                vim.list_extend(args, { "-H", "Accept: application/vnd.github.html+json" })
+            end
+            local pages = finish(start(args))
             if not pages then
                 return nil
             end
@@ -168,6 +204,7 @@ function M.finder(_, ctx, filtered)
                     number = assert(tonumber(thread.subject.url:match("/pulls/(%d+)$"))),
                     time = thread.updated_at,
                     unread = thread.unread,
+                    mentioned = thread.reason == "mention",
                 }
             end
         end
@@ -177,7 +214,9 @@ function M.finder(_, ctx, filtered)
         for _, thread in ipairs(candidates) do
             local first = seen[thread.number]
             if first then
+                first.time = thread.time
                 first.unread = first.unread or thread.unread
+                first.mentioned = first.mentioned or thread.mentioned
             else
                 seen[thread.number] = thread
                 threads[#threads + 1] = thread
@@ -233,27 +272,36 @@ function M.finder(_, ctx, filtered)
             end
         end
 
-        local team
+        local team, mentioners
         if filtered then
-            local members = team_data and team_data ~= vim.NIL and team_data.team ~= vim.NIL
-                and team_data.team.members
-            if not members then
-                ctx.async:schedule(function()
-                    vim.notify("Could not read dotnet/roslyn-compiler members", vim.log.levels.ERROR)
-                end)
+            local function members(alias, slug)
+                local group = team_data and team_data ~= vim.NIL and team_data[alias]
+                local connection = group and group ~= vim.NIL and group.members
+                if not connection then
+                    ctx.async:schedule(function()
+                        vim.notify("Could not read dotnet/" .. slug .. " members", vim.log.levels.ERROR)
+                    end)
+                    return nil
+                end
+                local nodes = connection.nodes
+                if connection.pageInfo.hasNextPage then
+                    nodes = get("orgs/dotnet/teams/" .. slug .. "/members")
+                    if not nodes then
+                        return nil
+                    end
+                end
+                local result = {}
+                for _, member in ipairs(nodes) do
+                    result[member.login:lower()] = true
+                end
+                return result
+            end
+            team = members("compiler", "roslyn-compiler")
+            local ide = team and members("ide", "roslyn-ide")
+            if not ide then
                 return
             end
-            local nodes = members.nodes
-            if members.pageInfo.hasNextPage then
-                nodes = get("orgs/dotnet/teams/roslyn-compiler/members")
-                if not nodes then
-                    return
-                end
-            end
-            team = {}
-            for _, member in ipairs(nodes) do
-                team[member.login:lower()] = true
-            end
+            mentioners = vim.tbl_extend("force", {}, team, ide)
         end
 
         local function rest_eligible(number)
@@ -310,23 +358,56 @@ function M.finder(_, ctx, filtered)
             return true
         end
 
+        local function team_mentioned(pr)
+            if mentioners[login(pr.author) or ""] and mentions_viewer(pr.bodyHTML, viewer) then
+                return true
+            end
+            local base = "repos/" .. repo
+            for _, endpoint in ipairs({
+                base .. "/issues/" .. pr.number .. "/comments",
+                base .. "/pulls/" .. pr.number .. "/reviews",
+                base .. "/pulls/" .. pr.number .. "/comments",
+            }) do
+                local entries = get(endpoint, true)
+                if not entries then
+                    return nil
+                end
+                for _, entry in ipairs(entries) do
+                    if entry.state ~= "PENDING" and mentioners[login(entry.user) or ""]
+                        and mentions_viewer(entry.body_html, viewer) then
+                        return true
+                    end
+                end
+            end
+            return false
+        end
+
         for _, thread in ipairs(threads) do
             local pr = prs[thread.number]
             if pr and pr ~= vim.NIL and pr.state == "OPEN" then
                 local include = true
                 if filtered then
-                    include = (thread.unread or last_actor(pr.timelineItems.nodes) ~= viewer)
+                    include = not automated_update(pr)
+                        and (thread.unread or last_actor(pr.timelineItems.nodes) ~= viewer)
                         and graph_eligible(pr)
                 end
                 if include == nil then
                     return
                 elseif include then
+                    local mentioned_unreviewed = false
+                    if filtered and thread.mentioned and pr.viewerDecisionReviews.totalCount == 0 then
+                        mentioned_unreviewed = team_mentioned(pr)
+                        if mentioned_unreviewed == nil then
+                            return
+                        end
+                    end
                     ctx.async:schedule(function()
                         local item = require("snacks.gh.item").new({
                             number = pr.number, title = pr.title, author = pr.author,
                             url = pr.url, state = pr.state, isDraft = pr.isDraft, labels = pr.labels.nodes,
                         }, { type = "pr", repo = repo, fields = fields, text = { "number", "title", "author", "labels" } })
                         item.notification_time = thread.time
+                        item.mentioned_unreviewed = mentioned_unreviewed
                         require("snacks.gh.api").refresh(item)
                         cb(item)
                     end)
