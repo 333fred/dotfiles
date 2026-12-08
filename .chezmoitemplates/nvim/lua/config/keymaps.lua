@@ -36,13 +36,16 @@ vim.keymap.set({ "n", "i", "t" }, "<C-`>", function()
     Snacks.terminal()
 end, { desc = "Toggle terminal pane" })
 vim.keymap.set("n", "<leader>e", function()
+    local pickers = Snacks.picker.get({ source = "explorer" })
+    if #pickers > 0 then
+        require("ui.pickers").close(pickers)
+    else
+        Snacks.explorer.reveal()
+    end
+end, { desc = "Toggle file explorer" })
+vim.keymap.set("n", "<leader>E", function()
     Snacks.explorer.reveal()
 end, { desc = "Reveal current file in explorer" })
-vim.keymap.set("n", "<leader>E", function()
-    for _, picker in ipairs(Snacks.picker.get({ source = "explorer" })) do
-        picker:close()
-    end
-end, { desc = "Close file explorer" })
 vim.keymap.set("n", "<leader>b", function()
     Snacks.picker.buffers()
 end, { desc = "Find open buffer" })

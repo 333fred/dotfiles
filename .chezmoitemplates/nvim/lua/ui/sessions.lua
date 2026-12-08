@@ -107,34 +107,13 @@ end
 
 local function close_pickers(callback)
     local pickers = Snacks.picker.get({ tab = false })
-    local tasks = {}
-    for _, picker in ipairs(pickers) do
-        for _, task in ipairs({ picker.finder.task, picker.matcher.task }) do
-            if task:running() then
-                tasks[#tasks + 1] = task
-            end
-        end
-    end
-    if #tasks == 0 then
-        for _, picker in ipairs(pickers) do
-            picker:close()
-        end
+    if #pickers == 0 then
         vim.schedule(callback)
         return
     end
-    -- Let aborted finders finish before Snacks disposes their matcher and windows.
-    local remaining = #tasks
-    for _, task in ipairs(tasks) do
-        task:on("done", function()
-            remaining = remaining - 1
-            if remaining == 0 then
-                vim.schedule(function() close_pickers(callback) end)
-            end
-        end)
-    end
-    for _, task in ipairs(tasks) do
-        task:abort()
-    end
+    require("ui.pickers").close(pickers, function()
+        close_pickers(callback)
+    end)
 end
 
 local function remove_blank_windows()
