@@ -108,6 +108,10 @@
   "theme": "default",
   "voice": {
     "enabled": true,
-    "selectedModel": "nemotron-3.5-asr-streaming-0.6b-generic-cpu:3"
+    "selectedModel": "nemotron-3.5-asr-streaming-0.6b-generic-cpu:3"{{- if eq (lower .chezmoi.hostname) "fred-desk" }},
+    "selectedDevice": {
+      "name": "BRIO Ultra HD Webcam Analog Stereo",
+      "occurrence": 0
+    }{{- end }}
   }
 }
