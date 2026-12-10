@@ -16,7 +16,7 @@ vim.g.clipboard = {
 }
 
 local cases = 0
-local function fixture()
+local function fixture(off_pr_branch)
     cases = cases + 1
     package.loaded["git-review"] = nil
     package.loaded["git-review.workflow"] = nil
@@ -28,6 +28,10 @@ local function fixture()
         number = 1, url = "https://github.com/example/repo/pull/1",
         headRefOid = env.head, baseRefOid = string.rep("b", 40), headRefName = env.branch,
     }
+    if off_pr_branch then
+        env.pr.headRefOid = string.rep("c", 40)
+        env.pr.headRefName = "another-feature"
+    end
     vim.cmd.tabnew()
     env.buf = vim.api.nvim_get_current_buf()
     env.file = env.root .. "/review-workflow-test-" .. cases .. ".lua"
@@ -354,20 +358,27 @@ vim.bo[env.buf].modified = false
 
 env = fixture()
 vim.fn.setqflist({}, " ", { title = "Unrelated list", items = {} })
+env.workflow.comment("toggle")
+local source_win = vim.api.nvim_get_current_win()
 env.workflow.comment("list")
 assert(#env.picker.items == 1 and env.picker.items[1].lnum == 3)
 local label = env.picker.opts.format_item(env.picker.items[1])
 assert(label:find("review%-workflow%-test") and label:find("Review this line", 1, true))
 assert(vim.fn.getqflist({ title = 0 }).title == "Unrelated list", "Picker must not replace quickfix")
+vim.api.nvim_buf_set_lines(env.buf, 0, 0, false, { "inserted locally" })
+local picker_win = vim.api.nvim_open_win(vim.api.nvim_create_buf(false, true), true, {
+    relative = "editor", row = 1, col = 1, width = 20, height = 1,
+})
 env.picker.callback(env.picker.items[1])
-assert(vim.api.nvim_buf_get_name(0) == env.picker.items[1].filename)
-assert(vim.api.nvim_win_get_cursor(0)[1] == 1, "Cursor must wait for the asynchronous snapshot loader")
-assert(vim.wait(1000, function() return vim.api.nvim_win_get_cursor(0)[1] == 3 end))
-assert(vim.bo.readonly and not vim.bo.modifiable)
-vim.api.nvim_set_current_buf(env.buf)
+assert(vim.api.nvim_get_current_win() == source_win, "Picker must jump in the window that opened it")
+vim.api.nvim_win_close(picker_win, true)
+assert(vim.api.nvim_get_current_buf() == env.buf and vim.bo.modifiable and vim.bo.modified,
+    "Picker must reuse the editable buffer without losing unsaved changes")
+assert(vim.api.nvim_win_get_cursor(0)[1] == 4, "Picker must map anchors against current buffer contents")
 env.workflow.comment("list_window")
 assert(vim.fn.getqflist({ title = 0 }).title == "PR review comments")
-assert(#vim.fn.getqflist() == 1 and vim.fn.getqflist()[1].lnum == 3)
+local item = vim.fn.getqflist()[1]
+assert(item.bufnr == env.buf and item.lnum == 4, "Persistent list must also use the mapped working file")
 local list_win = vim.fn.getqflist({ winid = 0 }).winid
 vim.cmd.wincmd("p")
 assert(vim.api.nvim_win_is_valid(list_win), "Persistent list must stay open when focus leaves it")
@@ -376,15 +387,35 @@ env.workflow.comment("yank")
 assert(vim.fn.getreg("+"):find("Review this line", 1, true))
 vim.api.nvim_win_set_cursor(0, { 1, 0 })
 env.workflow.comment("next")
-assert(vim.api.nvim_win_get_cursor(0)[1] == 3)
-vim.api.nvim_win_set_cursor(0, { 5, 0 })
+assert(vim.api.nvim_win_get_cursor(0)[1] == 4)
+vim.api.nvim_win_set_cursor(0, { 6, 0 })
 env.workflow.comment("prev")
-assert(vim.api.nvim_win_get_cursor(0)[1] == 3)
+assert(vim.api.nvim_win_get_cursor(0)[1] == 4)
+vim.bo[env.buf].modified = false
 
 env = fixture()
+env.threads = { {
+    start_line = 2, line = 3, content = "Review this range",
+    comments = { { user = "reviewer", body = "Review this range" } },
+} }
+vim.api.nvim_buf_set_lines(env.buf, 1, 2, false, { "edited locally" })
+env.workflow.comment("list")
+env.picker.callback(env.picker.items[1])
+assert(vim.api.nvim_get_current_buf() == env.buf and vim.api.nvim_win_get_cursor(0)[1] == 3,
+    "An edited range must use its nearest working-file anchor")
+check_notice(env, "anchor is approximate")
+env.workflow.comment("list_window")
+item = vim.fn.getqflist()[1]
+assert(item.bufnr == env.buf and item.lnum == 3 and item.text:find("approximate local anchor", 1, true))
+vim.cmd.cclose()
+vim.bo[env.buf].modified = false
+
+env = fixture(true)
 env.hold_snapshots = true
 env.workflow.comment("list")
 env.picker.callback(env.picker.items[1])
+assert(vim.api.nvim_buf_get_name(0) == env.picker.items[1].filename,
+    "A different checkout must use the PR snapshot even when the file contents match")
 assert(vim.api.nvim_buf_line_count(0) == 1)
 vim.api.nvim_exec_autocmds("User", {
     pattern = "CodeDiffVirtualFileLoaded", data = { buf = env.buf },
@@ -392,6 +423,7 @@ vim.api.nvim_exec_autocmds("User", {
 assert(vim.api.nvim_win_get_cursor(0)[1] == 1)
 env.finish_snapshot()
 assert(vim.api.nvim_win_get_cursor(0)[1] == 3)
+assert(vim.bo.readonly and not vim.bo.modifiable)
 assert(#vim.api.nvim_get_autocmds({ group = "GitReviewCommentJump" }) == 0)
 vim.api.nvim_win_set_cursor(0, { 1, 0 })
 env.workflow.comment("list")
@@ -400,7 +432,7 @@ assert(vim.api.nvim_win_get_cursor(0)[1] == 1)
 env.finish_snapshot()
 assert(vim.api.nvim_win_get_cursor(0)[1] == 3, "Already-loaded snapshots must still jump correctly")
 
-env = fixture()
+env = fixture(true)
 env.hold_snapshots = true
 env.workflow.comment("list")
 env.picker.callback(env.picker.items[1])
@@ -409,7 +441,7 @@ env.finish_snapshot()
 assert(vim.api.nvim_get_current_buf() == env.buf and vim.api.nvim_win_get_cursor(0)[1] == 1)
 assert(#vim.api.nvim_get_autocmds({ group = "GitReviewCommentJump" }) == 0)
 
-env = fixture()
+env = fixture(true)
 env.hold_snapshots = true
 env.workflow.comment("list")
 env.picker.callback(env.picker.items[1])
@@ -418,7 +450,7 @@ env.finish_snapshot()
 assert(vim.api.nvim_win_get_cursor(0)[1] == 1)
 check_notice(env, "Checkout or PR changed; reopen the comment picker")
 
-env = fixture()
+env = fixture(true)
 env.snapshot_lines = { "" }
 env.workflow.comment("list")
 env.picker.callback(env.picker.items[1])

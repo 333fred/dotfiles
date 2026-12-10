@@ -68,9 +68,9 @@ local function clear_comments()
     end
 end
 
-local function file_map(path, buf)
+local function file_map(path, buf, current_lines)
     local checkout, cache = context, file_maps
-    if not checkout or not vim.api.nvim_buf_is_loaded(buf) then
+    if not checkout or (buf and not vim.api.nvim_buf_is_loaded(buf)) then
         return nil
     end
     local entry = cache[path]
@@ -100,6 +100,10 @@ local function file_map(path, buf)
     if not same_checkout(context, checkout) or context.pr_head ~= checkout.pr_head then
         notify("Checkout changed while mapping PR lines; retry")
         return nil
+    end
+    if current_lines then
+        local current = table.concat(current_lines, "\n") .. "\n"
+        return require("git-review.lines").new(entry.original, current)
     end
     local tick = vim.api.nvim_buf_get_changedtick(buf)
     if entry.buf ~= buf or entry.tick ~= tick then
@@ -799,19 +803,75 @@ function M.review_command(command)
     end, true, command == "GHLitePRResolveComment")
 end
 
-local function open_comment_location(entry, target, checkout)
+local function worktree_file_map(path, filename)
+    local buf = vim.fn.bufnr(filename)
+    if vim.api.nvim_buf_is_loaded(buf) then
+        if vim.bo[buf].buftype == "" then
+            return file_map(path, buf)
+        end
+    elseif vim.fn.filereadable(filename) == 1 then
+        local ok, lines = pcall(vim.fn.readfile, filename)
+        if not ok then
+            notify("Could not read " .. filename .. " to map PR comments: " .. lines)
+            return
+        end
+        return file_map(path, nil, lines)
+    end
+end
+
+local function comment_worktree_location(entry, checkout, mappings)
+    if not checkout.on_pr_branch then
+        return
+    end
+    local filename = checkout.root .. "/" .. entry.path
+    local mapping = mappings[entry.path]
+    if mapping == nil then
+        mapping = worktree_file_map(entry.path, filename) or false
+        mappings[entry.path] = mapping
+    end
+    if mapping then
+        local line, approximate = mapping.anchor_local(entry.start_line, entry.lnum)
+        if line then
+            return filename, line, approximate
+        end
+    end
+end
+
+local function open_comment_location(entry, target, checkout, win)
     local function valid()
         return require("git-review.workflow").valid(target) and same_checkout(checkout, context)
             and checkout.pr_url == context.pr_url and checkout.pr_head == context.pr_head
             and same_checkout(checkout, snapshot())
     end
+    if not vim.api.nvim_win_is_valid(win) then
+        notify("The source window closed; reopen the comment picker")
+        return
+    end
+    vim.api.nvim_set_current_win(win)
     if not valid() then
         notify("Checkout or PR changed; reopen the comment picker")
         return
     end
-    local win = vim.api.nvim_get_current_win()
-    local loaded = vim.fn.bufloaded(entry.filename) == 1
     local group = vim.api.nvim_create_augroup("GitReviewCommentJump", { clear = true })
+    local filename, line, approximate = comment_worktree_location(entry, checkout, {})
+    if filename then
+        local buf = vim.fn.bufadd(filename)
+        vim.api.nvim_win_set_buf(win, buf)
+        if not vim.api.nvim_win_is_valid(win) or vim.api.nvim_win_get_buf(win) ~= buf then
+            notify("The destination window changed; reopen the comment picker")
+            return
+        end
+        if line > vim.api.nvim_buf_line_count(buf) then
+            notify("The working file changed; reopen the comment picker")
+            return
+        end
+        vim.api.nvim_win_set_cursor(win, { line, 0 })
+        if approximate then
+            notify("PR comment anchor is approximate because the code changed locally")
+        end
+        return
+    end
+    local loaded = vim.fn.bufloaded(entry.filename) == 1
     local function clear()
         vim.api.nvim_clear_autocmds({ group = group })
     end
@@ -897,6 +957,7 @@ function M.comment_action(action)
                         entries[#entries + 1] = {
                             filename = virtual.create_url(context.root, context.pr_head, path),
                             path = path, lnum = thread.line, text = thread.content, resolved = thread.resolved,
+                            start_line = type(thread.start_line) == "number" and thread.start_line or thread.line,
                         }
                         vim.list_extend(markdown, { "## " .. path .. ":" .. thread.line, thread.content, "" })
                     end
@@ -914,11 +975,20 @@ function M.comment_action(action)
                 return a.filename == b.filename and a.lnum < b.lnum or a.filename < b.filename
             end)
             if action == "list_window" then
-                vim.fn.setqflist({}, " ", { title = "PR review comments", items = entries })
+                local mappings = {}
+                local items = vim.tbl_map(function(entry)
+                    local filename, line, approximate = comment_worktree_location(entry, context, mappings)
+                    return {
+                        filename = filename or entry.filename, lnum = line or entry.lnum,
+                        text = approximate and ("[approximate local anchor] " .. entry.text) or entry.text,
+                    }
+                end, entries)
+                vim.fn.setqflist({}, " ", { title = "PR review comments", items = items })
                 vim.cmd.copen()
                 return
             end
             local checkout = context
+            local win = vim.api.nvim_get_current_win()
             vim.ui.select(entries, {
                 prompt = "PR review comments:",
                 format_item = function(entry)
@@ -927,7 +997,7 @@ function M.comment_action(action)
                 end,
             }, function(entry)
                 if entry then
-                    open_comment_location(entry, target, checkout)
+                    open_comment_location(entry, target, checkout, win)
                 end
             end)
         elseif action == "next" or action == "prev" then
