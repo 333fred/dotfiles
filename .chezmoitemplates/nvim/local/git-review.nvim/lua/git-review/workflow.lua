@@ -384,6 +384,11 @@ local function comment_local(action, target)
         local store = require("review.store")
         local comment = file and (store.get_at_line(file, line, side) or store.get_file_comment(file))
         if not comment then
+            local pr = require("git-review")
+            if pr.has_comment_at_cursor() then
+                pr.show_comment({ reply = false })
+                return
+            end
             notify("No comment at cursor")
             return
         end

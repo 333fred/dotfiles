@@ -630,6 +630,48 @@ assert(#env.requests == 0)
 check_notice(env, "Repository or branch changed")
 
 env = fixture()
+package.loaded["review.store"].get_at_line = function() end
+package.loaded["review.store"].get_file_comment = function() end
+package.loaded["review.hooks"].get_cursor_position = function()
+    return vim.fs.relpath(env.root, env.file), vim.api.nvim_win_get_cursor(0)[1], "new"
+end
+env.workflow.comment("toggle")
+vim.api.nvim_buf_set_lines(env.buf, 2, 3, false, { "edited locally" })
+require("ghlite.comments").load_comments_on_buffer_by_filename(env.buf, env.file)
+vim.wait(10)
+vim.api.nvim_win_set_cursor(0, { 3, 0 })
+local diagnostic = vim.diagnostic.get(env.buf)[1]
+assert(diagnostic and diagnostic.user_data.approximate, "Edited line must display an approximate PR anchor")
+env.workflow.set_target("local", env.root)
+local local_target = vim.deepcopy(env.workflow.target())
+requests = #env.requests
+env.workflow.comment("open")
+assert(vim.api.nvim_get_current_buf() ~= env.buf, "Local review must open visible PR threads on edited lines")
+local popup = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), "\n")
+assert(popup:find("Review this line", 1, true) and popup:find("Approximate display anchor", 1, true))
+assert(#env.requests == requests and #env.actions == 0, "Opening a visible PR thread must not fetch or post")
+assert(vim.deep_equal(local_target, env.workflow.target()), "Reading PR comments must preserve the local review target")
+assert(vim.fn.maparg("\\ca", "n", false, true).buffer ~= 1,
+    "A PR thread opened during local review must not expose the PR reply mapping")
+vim.fn.maparg("<Esc>", "n", false, true).callback()
+assert(vim.api.nvim_get_current_buf() == env.buf)
+package.loaded["review.store"].get_at_line = function() return local_comments[1] end
+env.workflow.comment("open")
+assert(vim.api.nvim_get_current_line():find("[Resolved]", 1, true), "Local comments must take precedence")
+vim.cmd.close()
+package.loaded["review.store"].get_at_line = function() end
+vim.api.nvim_win_set_cursor(0, { 1, 0 })
+env.workflow.comment("open")
+assert(vim.api.nvim_get_current_buf() == env.buf)
+check_notice(env, "No comment at cursor")
+vim.api.nvim_win_set_cursor(0, { 3, 0 })
+env.review.toggle_comments()
+env.workflow.comment("open")
+assert(vim.api.nvim_get_current_buf() == env.buf, "Hidden PR comments must not be opened")
+check_notice(env, "No comment at cursor")
+vim.bo[env.buf].modified = false
+
+env = fixture()
 local gh_mock, graphql_calls, rest_calls = package.loaded["ghlite.gh"], {}, {}
 gh_mock.update_comment = function(id, body)
     rest_calls[#rest_calls + 1] = { "update", id, body }

@@ -639,7 +639,22 @@ local function open_comment_popup(diagnostics)
     return buf, win
 end
 
-function M.show_comment()
+function M.has_comment_at_cursor()
+    if not comments_enabled or not same_checkout(context, snapshot()) then
+        return false
+    end
+    local buf = vim.api.nvim_get_current_buf()
+    local line = vim.api.nvim_win_get_cursor(0)[1] - 1
+    for _, ns in ipairs(namespaces) do
+        if #vim.diagnostic.get(buf, { namespace = ns, lnum = line }) > 0 then
+            return true
+        end
+    end
+    return false
+end
+
+function M.show_comment(opts)
+    opts = opts or {}
     if comment_win and vim.api.nvim_win_is_valid(comment_win) then
         vim.api.nvim_win_close(comment_win, true)
         return
@@ -669,19 +684,21 @@ function M.show_comment()
                         vim.api.nvim_win_close(win, true)
                     end
                 end, { buffer = float_buf, desc = "Close PR comments" })
-                vim.keymap.set("n", "<localleader>ca", function()
-                    if not vim.api.nvim_win_is_valid(source_win)
-                        or vim.api.nvim_win_get_buf(source_win) ~= buf
-                        or vim.api.nvim_buf_get_changedtick(buf) ~= tick
-                        or not same_checkout(context, snapshot()) then
-                        notify("Comment source changed; reopen the comment before replying")
-                        return
-                    end
-                    vim.api.nvim_win_close(win, true)
-                    vim.api.nvim_set_current_win(source_win)
-                    vim.api.nvim_win_set_cursor(source_win, { line + 1, 0 })
-                    require("git-review.workflow").comment("add")
-                end, { buffer = float_buf, desc = "Reply to PR comment" })
+                if opts.reply ~= false then
+                    vim.keymap.set("n", "<localleader>ca", function()
+                        if not vim.api.nvim_win_is_valid(source_win)
+                            or vim.api.nvim_win_get_buf(source_win) ~= buf
+                            or vim.api.nvim_buf_get_changedtick(buf) ~= tick
+                            or not same_checkout(context, snapshot()) then
+                            notify("Comment source changed; reopen the comment before replying")
+                            return
+                        end
+                        vim.api.nvim_win_close(win, true)
+                        vim.api.nvim_set_current_win(source_win)
+                        vim.api.nvim_win_set_cursor(source_win, { line + 1, 0 })
+                        require("git-review.workflow").comment("add")
+                    end, { buffer = float_buf, desc = "Reply to PR comment" })
+                end
             end
             return
         end
