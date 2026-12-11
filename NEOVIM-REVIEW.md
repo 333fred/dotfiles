@@ -54,8 +54,11 @@ drafting. Before checkout, comment on the right-hand PR snapshot instead of
 unrelated local files. Use `\rs` to batch comments in a review; otherwise they
 are posted when saved.
 
-`\rP` compares the latest submitted review with the current PR head. Save and
-commit or stash local changes first. Both sides are read-only, and new comments
+`\rP` compares the latest submitted review with the current PR head. If the base
+branch was merged in or the PR was rebased since then, the reviewed changes are
+replayed onto the current base first so base-branch changes are hidden; if that
+conflicts, the full diff since the review is shown. Save and commit or stash
+local changes first. Both sides are read-only, and new comments
 must be on the right; GitHub may reject threads outside the commentable diff.
 
 ## Windows watcher installation

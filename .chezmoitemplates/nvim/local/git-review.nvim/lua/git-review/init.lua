@@ -474,6 +474,45 @@ function M.pr_diff()
     end, false, true, nil, false, true)
 end
 
+-- When the PR merged or rebased onto newer base commits since the review, comparing the
+-- reviewed commit to the head would include those unrelated base changes. Replaying the
+-- reviewed PR changes onto the current merge base isolates what the author changed.
+local function reviewed_on_current_base(root, pr, reviewed)
+    local run = require("ghlite.system").run_result
+    local function git(...)
+        local result = run({ "git", "-C", root, ... })
+        return result.code == 0 and vim.trim(result.stdout) or nil, result
+    end
+    local function warn(message)
+        require("ghlite.ui").schedule()
+        notify(message)
+    end
+    local old_base = git("merge-base", pr.baseRefOid, reviewed)
+    local new_base = git("merge-base", pr.baseRefOid, pr.headRefOid)
+    if not old_base or not new_base or old_base == new_base then
+        return reviewed
+    end
+    local tree, merged = git("merge-tree", "--write-tree", "--no-messages",
+        "--merge-base=" .. old_base, new_base, reviewed)
+    if not tree then
+        if merged.code == 1 then
+            warn("Reviewed changes conflict with the updated base; showing the full diff since your review")
+        else
+            warn("Could not rebase reviewed changes: " .. vim.trim(merged.stderr))
+        end
+        return reviewed
+    end
+    tree = vim.split(tree, "\n")[1]
+    local commit, created = git("-c", "user.name=git-review", "-c", "user.email=git-review@localhost",
+        "commit-tree", tree, "-p", new_base, "-p", reviewed,
+        "-m", "Reviewed changes rebased onto the current PR base")
+    if not commit then
+        warn("Could not record rebased review snapshot: " .. vim.trim(created.stderr))
+        return reviewed
+    end
+    return commit
+end
+
 function M.since_review()
     return run_pr(function(pr)
         local checkout = context
@@ -531,6 +570,7 @@ function M.since_review()
             notify("The PR head changed while loading review history; retry")
             return
         end
+        left = reviewed_on_current_base(checkout.root, pr, left)
         local diff = require("ghlite.system").run_result({
             "git", "-C", checkout.root, "diff", "--quiet", "--no-ext-diff", "--no-textconv",
             left, pr.headRefOid, "--",
