@@ -1,0 +1,10 @@
+{{ if eq .chezmoi.os "linux" }}
+{{ range glob (joinPath .chezmoi.sourceDir "private_dot_local/private_share/fonts/*.ttf") }}
+.fonts/{{ base . }}
+{{ end }}
+{{ range glob (joinPath .chezmoi.sourceDir "private_dot_local/private_share/fonts/*/*.otf") }}
+.fonts/{{ base (dir .) }}/{{ base . }}
+.local/share/fonts/{{ base . }}
+.local/share/fonts/{{ base (dir .) }}/{{ base . | replace "NF-" "Frozen-" | replace ".otf" ".ttf" }}
+{{ end }}
+{{ end }}

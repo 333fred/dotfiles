@@ -26,7 +26,6 @@ Documents
 {{ fail "Unsupported powershellProfileDirectory; rerun chezmoi init" }}
 {{ end }}
 .config
-.fonts
 .gnupg
 .local
 .tools

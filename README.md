@@ -120,8 +120,8 @@ profile reads `/etc/environment.back` when it is present.
 ### Fonts
 
 I use Monaspace as my main font, Hack as a monospace fallback, and Noto for
-fallback/CJK. Monaspace and Hack are included in the Linux source; refresh the
-font cache and install Noto with:
+fallback/CJK. Monaspace Nerd Fonts and Hack are managed in
+`~/.local/share/fonts` on Linux; refresh the font cache and install Noto with:
 
 ```sh
 fc-cache -fv
