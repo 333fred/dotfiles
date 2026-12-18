@@ -1,0 +1,7 @@
+{{- $config := ".config" -}}
+{{- if eq .chezmoi.os "windows" -}}
+{{- $config = "AppData/Roaming" -}}
+{{- end -}}
+{
+  "parser-directories": [{{ joinPath .chezmoi.destDir $config "tree-sitter" "grammars" | toJson }}]
+}

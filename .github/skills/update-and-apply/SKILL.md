@@ -1,6 +1,6 @@
 ---
 name: update-and-apply
-description: Update this repository's configured chezmoi source and apply its dotfiles. Use when asked to pull the latest dotfile changes, check local diffs, or apply chezmoi updates.
+description: Update this repository's configured chezmoi source and apply its dotfiles, then upgrade Neovim plugins and the shared Tree-sitter grammars. Use when asked to pull the latest dotfile changes, check local diffs, apply chezmoi updates, or upgrade plugins or grammars.
 ---
 
 # Update and apply dotfiles
@@ -83,3 +83,32 @@ and changes; never stash, discard, rebase, or force-pull them.
 7. Verify with `chezmoi status`, `chezmoi diff`, the source
    Git status, and the status of each external repository. Report any remaining
    diff or error; do not claim the update is complete until verified.
+
+8. Update the Neovim plugins. The Neovim config links into the source, so this
+   rewrites `.chezmoitemplates/nvim/lazy-lock.json` there:
+
+   ```sh
+   nvim --headless '+Lazy! update' +qa
+   git -C "$source_dir" diff -- .chezmoitemplates/nvim/lazy-lock.json
+   ```
+
+   Report any plugin errors.
+
+9. Sync the shared Tree-sitter grammar pins to the parser revisions that the
+   locked nvim-treesitter commit expects, so Neovim's queries keep matching:
+
+   ```sh
+   nvim --headless -u NONE -i NONE \
+       -l "$source_dir/.github/skills/update-and-apply/sync-tree-sitter-pins.lua" "$source_dir"
+   git -C "$source_dir" diff -- .chezmoidata/tree-sitter.toml
+   ```
+
+   If the script reports that a grammar moved, stop and ask how to update it.
+   VB.NET is not in nvim-treesitter; its upstream grammar and highlight query
+   are maintained separately, so leave its pin alone unless the user asks.
+
+10. If either step changed the source, run
+    `chezmoi apply --error-on-conflict` to rebuild the changed grammars, and
+    report any build failure. Ask the user to check highlighting in a C# and a
+    Markdown file. Show the final `git diff` for the lockfile and pins, and ask
+    whether to commit them. Never commit without explicit approval.

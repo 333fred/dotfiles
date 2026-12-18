@@ -1,0 +1,52 @@
+# Keep nvim-treesitter grammar revisions compatible with its locked queries.
+# .github/skills/update-and-apply/sync-tree-sitter-pins.lua updates them.
+# VB.NET is maintained separately because nvim-treesitter does not provide it.
+[[treeSitterGrammars]]
+repo = "tree-sitter/tree-sitter-c-sharp"
+revision = "cac6d5fb595f5811a076336682d5d595ac1c9e85"
+parsers = { c_sharp = "." }
+
+[[treeSitterGrammars]]
+repo = "justinmk/tree-sitter-ini"
+revision = "e4018b5176132b4f3c5d6e61cea383f42288d0f5"
+parsers = { ini = "." }
+
+[[treeSitterGrammars]]
+repo = "tree-sitter/tree-sitter-javascript"
+revision = "58404d8cf191d69f2674a8fd507bd5776f46cb11"
+parsers = { javascript = "." }
+
+[[treeSitterGrammars]]
+repo = "tree-sitter/tree-sitter-json"
+revision = "254c42a6476413b776221e03982ac8ae159eeb72"
+parsers = { json = "." }
+
+[[treeSitterGrammars]]
+repo = "tree-sitter-grammars/tree-sitter-markdown"
+revision = "a0a00f817d02412bd92c54d316f164d827b57b5c"
+parsers = { markdown = "tree-sitter-markdown", markdown_inline = "tree-sitter-markdown-inline" }
+
+[[treeSitterGrammars]]
+repo = "tree-sitter/tree-sitter-rust"
+revision = "77a3747266f4d621d0757825e6b11edcbf991ca5"
+parsers = { rust = "." }
+
+[[treeSitterGrammars]]
+repo = "tree-sitter/tree-sitter-typescript"
+revision = "75b3874edb2dc714fb1fd77a32013d0f8699989f"
+parsers = { typescript = "typescript", tsx = "tsx" }
+
+[[treeSitterGrammars]]
+repo = "alfpricot/tree-sitter-vbnet"
+revision = "90ddaea15ef5753ad2e7b80e0a652b48dcf99d48"
+parsers = { vbnet = "." }
+
+[[treeSitterGrammars]]
+repo = "tree-sitter-grammars/tree-sitter-xml"
+revision = "5000ae8f22d11fbe93939b05c1e37cf21117162d"
+parsers = { dtd = "dtd", xml = "xml" }
+
+[[treeSitterGrammars]]
+repo = "tree-sitter-grammars/tree-sitter-yaml"
+revision = "a1c4812a73ec5e089de8e441fdea3a921e8d5079"
+parsers = { yaml = "." }

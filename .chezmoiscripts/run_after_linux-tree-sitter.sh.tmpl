@@ -1,0 +1,51 @@
+{{- if eq .chezmoi.os "linux" -}}
+#!/bin/sh
+set -eu
+
+if ! command -v tree-sitter >/dev/null 2>&1; then
+    cargo_root="${CARGO_INSTALL_ROOT:-${CARGO_HOME:-$HOME/.cargo}}"
+    export PATH="$cargo_root/bin:$HOME/.cargo/bin:$PATH"
+    if ! command -v tree-sitter >/dev/null 2>&1; then
+        if ! command -v cargo >/dev/null 2>&1; then
+            echo 'Install the Tree-sitter CLI or Cargo before applying the Tree-sitter configuration.' >&2
+            exit 1
+        fi
+        cargo install tree-sitter-cli --version 0.26.2 --locked --root "$cargo_root"
+    fi
+fi
+
+sources='{{ joinPath .chezmoi.destDir ".config" "tree-sitter" "grammars" | replace "'" "'\"'\"'" }}'
+lib="${TREE_SITTER_LIBDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/tree-sitter/lib}"
+mkdir -p "$sources" "$lib"
+
+install_grammar() (
+    repo=$1 revision=$2
+    shift 2
+    source="$sources/${repo##*/}"
+    stamp="$lib/${repo##*/}.revision"
+    if [ ! -d "$source/.git" ]; then
+        git init -q "$source"
+        rm -f "$stamp"
+    fi
+    if [ ! -f "$stamp" ] || [ "$(cat "$stamp")" != "$revision" ] ||
+        [ "$(git -C "$source" rev-parse HEAD)" != "$revision" ]; then
+        rm -f "$stamp"
+        if ! git -C "$source" cat-file -e "$revision^{commit}" 2>/dev/null; then
+            git -C "$source" fetch -q --depth=1 "https://github.com/$repo.git" "$revision"
+        fi
+        git -C "$source" checkout -q --detach "$revision"
+    fi
+    while [ "$#" -gt 0 ]; do
+        parser=$1 location=$2
+        shift 2
+        if [ ! -f "$stamp" ] || [ ! -f "$lib/$parser.so" ]; then
+            tree-sitter build -o "$lib/$parser.so" "$source/$location"
+        fi
+    done
+    [ -f "$stamp" ] || printf '%s\n' "$revision" > "$stamp"
+)
+
+{{ range .treeSitterGrammars -}}
+install_grammar '{{ .repo }}' '{{ .revision }}'{{ range $name, $path := .parsers }} '{{ $name }}' '{{ $path }}'{{ end }}
+{{ end -}}
+{{- end -}}

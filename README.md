@@ -25,6 +25,21 @@ them:
 chezmoi apply --include=externals --refresh-externals=always
 ```
 
+## Tree-sitter
+
+Chezmoi installs shared parsers for C#, XML, INI, YAML, Rust, JavaScript,
+JSON, TypeScript, VB.NET, and Markdown. The CLI discovers grammars by
+file extension, and Neovim loads the same native libraries with its own
+queries. Grammar revisions are pinned in `.chezmoidata/tree-sitter.toml` to
+match the parser revisions expected by the locked nvim-treesitter commit; the
+`update-and-apply` skill updates the plugins and syncs these pins together.
+VB.NET isn't in nvim-treesitter, so its pin is maintained by hand.
+
+Building the parsers requires Git, the Tree-sitter CLI, and a C compiler.
+On Linux, apply installs the CLI through Cargo if it is missing. On Windows,
+the CLI is listed in `winget/install.json`; install the Visual Studio Build
+Tools C++ workload for the compiler.
+
 ## Neovim
 
 I use Neovim with Roslyn for C#, Snacks for navigation, Bufferline, and
@@ -34,9 +49,8 @@ Ocean Dark Extended.
 
 The shared configuration is in `.chezmoitemplates/nvim`, linked to
 `~/.config/nvim` on Linux and `AppData\Local\nvim` on Windows. The plugins
-require Neovim 0.12 or later, Git, gh, curl, tar, the Tree-sitter CLI, and a
-C compiler. On Windows, the Visual Studio Build Tools need the C++ workload
-to provide the compiler. On Ubuntu I use the Neovim PPA:
+require Neovim 0.12 or later, Git, gh, curl, and tar. On Ubuntu I use the
+Neovim PPA:
 
 ```sh
 sudo add-apt-repository ppa:neovim-ppa/stable

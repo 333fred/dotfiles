@@ -1,0 +1,44 @@
+{{- if eq .chezmoi.os "windows" -}}
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
+
+if (-not (Get-Command tree-sitter -CommandType Application -ErrorAction SilentlyContinue)) {
+    throw 'Install the Tree-sitter CLI from winget/install.json before applying the Tree-sitter configuration.'
+}
+
+$sources = '{{ joinPath .chezmoi.destDir "AppData/Roaming" "tree-sitter" "grammars" | replace "'" "''" }}'
+$lib = if ($env:TREE_SITTER_LIBDIR) { $env:TREE_SITTER_LIBDIR } else { Join-Path $env:LOCALAPPDATA 'tree-sitter/lib' }
+$null = New-Item -ItemType Directory -Force -Path $sources, $lib
+
+function Install-Grammar($Repo, $Revision, $Parsers) {
+    $name = Split-Path $Repo -Leaf
+    $source = Join-Path $sources $name
+    $stamp = Join-Path $lib "$name.revision"
+    $current = (Test-Path -LiteralPath (Join-Path $source '.git')) -and
+        (Test-Path -LiteralPath $stamp) -and (Get-Content -LiteralPath $stamp -Raw).Trim() -eq $Revision -and
+        (git -C $source rev-parse HEAD) -eq $Revision
+    if (-not (Test-Path -LiteralPath (Join-Path $source '.git'))) {
+        git init -q $source
+    }
+    if (-not $current) {
+        if (Test-Path -LiteralPath $stamp) {
+            Remove-Item -LiteralPath $stamp
+        }
+        git -C $source fetch -q --depth=1 "https://github.com/$Repo.git" $Revision
+        git -C $source checkout -q --detach $Revision
+    }
+    foreach ($parser in $Parsers.Keys) {
+        $library = Join-Path $lib "$parser.dll"
+        if (-not $current -or -not (Test-Path -LiteralPath $library)) {
+            tree-sitter build -o $library (Join-Path $source $Parsers[$parser])
+        }
+    }
+    if (-not $current) {
+        Set-Content -LiteralPath $stamp -Value $Revision
+    }
+}
+
+{{ range .treeSitterGrammars -}}
+Install-Grammar '{{ .repo }}' '{{ .revision }}' @{ {{ range $name, $path := .parsers }}{{ $name }} = '{{ $path }}'; {{ end }}}
+{{ end -}}
+{{- end -}}
